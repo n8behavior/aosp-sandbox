@@ -135,7 +135,7 @@ if [ -f "$AVD_CONFIG" ]; then
 
   set_config "hw.ramSize" "4096"
   set_config "hw.gpu.enabled" "yes"
-  set_config "hw.gpu.mode" "auto"
+  set_config "hw.gpu.mode" "host"
   set_config "hw.keyboard" "yes"
   set_config "hw.camera.back" "none"
   set_config "hw.camera.front" "none"
