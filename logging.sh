@@ -30,6 +30,8 @@ fi
 
 _log_raw() {
   # Write a timestamped line to the log file only (FD 3).
+  # Guard against writes after log_close has shut FD 3.
+  { true >&3; } 2>/dev/null || return 0
   local ts
   ts="$(date '+%Y-%m-%d %H:%M:%S')"
   printf '[%s] %s\n' "$ts" "$*" >&3
