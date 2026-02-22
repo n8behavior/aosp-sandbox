@@ -8,7 +8,7 @@ This project automates setting up that environment with no Android Studio requir
 ## Requirements
 
 - **Linux x86_64** with KVM support
-- **Java 21**, **curl**, **unzip**
+- **Java 17+** (21 recommended), **curl**, **unzip**
 - **~3GB disk** for initial setup, growing to ~10GB with AVD use
 - **Wayland or X11** display server (Wayland is handled automatically via XWayland)
 

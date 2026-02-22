@@ -19,6 +19,13 @@ SYS_IMAGE="system-images;android-${API_LEVEL};default;x86_64"
 # ── Step 1: Preflight checks ────────────────────────────────────────────
 step_start "Preflight checks"
 
+ARCH="$(uname -m)"
+if [ "$ARCH" != "x86_64" ]; then
+  log_error "Unsupported architecture: $ARCH. This project requires x86_64."
+  exit 1
+fi
+log_trace "Architecture: $ARCH"
+
 missing=()
 for cmd in curl unzip java; do
   if command -v "$cmd" >/dev/null 2>&1; then
@@ -33,7 +40,21 @@ if [ ${#missing[@]} -gt 0 ]; then
   exit 1
 fi
 
-log_trace "Java version: $(java -version 2>&1 | head -1)"
+JAVA_VER="$(java -version 2>&1 | head -1)"
+log_trace "Java version: $JAVA_VER"
+JAVA_MAJOR="$(echo "$JAVA_VER" | sed -n 's/.*"\([0-9]\+\)\..*/\1/p')"
+if [ -z "$JAVA_MAJOR" ] || [ "$JAVA_MAJOR" -lt 17 ]; then
+  log_error "Java 17 or newer is required. Found: $JAVA_VER"
+  log_error "Install with: sudo apt install openjdk-21-jdk"
+  exit 1
+fi
+
+DISK_AVAIL_MB="$(df -BM --output=avail "$SCRIPT_DIR" | tail -1 | tr -d ' M')"
+log_trace "Disk available: ${DISK_AVAIL_MB}MB"
+if [ "$DISK_AVAIL_MB" -lt 3072 ]; then
+  log_error "Insufficient disk space: ${DISK_AVAIL_MB}MB available, 3GB required."
+  exit 1
+fi
 
 if [ ! -e /dev/kvm ]; then
   log_error "/dev/kvm not found. KVM is required for x86_64 emulation."
@@ -56,7 +77,7 @@ if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
 fi
 
 log_trace "KVM: /dev/kvm readable and writable"
-log_info "Preflight passed (curl, unzip, java, KVM)."
+log_info "Preflight passed (x86_64, curl, unzip, java, disk, KVM)."
 step_end
 
 # ── Step 2: Download SDK command-line tools ──────────────────────────────
@@ -159,6 +180,27 @@ else
   log_info "No temp files to clean."
 fi
 
+step_end
+
+# ── Step 8: Verify installation ──────────────────────────────────────────
+step_start "Verify installation"
+
+verify_ok=true
+for tool in adb emulator avdmanager sdkmanager; do
+  if command -v "$tool" >/dev/null 2>&1; then
+    log_trace "$tool: $(command -v "$tool")"
+  else
+    log_error "$tool not found on PATH."
+    log_error "Expected in: $ANDROID_HOME"
+    verify_ok=false
+  fi
+done
+
+if [ "$verify_ok" = false ]; then
+  exit 1
+fi
+
+log_info "All tools verified: adb, emulator, avdmanager, sdkmanager."
 step_end
 
 printf '\nTo start the emulator:\n  source env.sh\n  ./launch.sh\n'

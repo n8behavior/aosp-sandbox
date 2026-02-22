@@ -6,7 +6,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 export ANDROID_HOME="$SCRIPT_DIR/android-sdk"
 export ANDROID_AVD_HOME="$SCRIPT_DIR/avd"
-export JAVA_HOME="/usr/lib/jvm/java-21-openjdk-amd64"
+# Use existing JAVA_HOME if set, otherwise try to detect it.
+if [ -z "${JAVA_HOME:-}" ]; then
+  if java_bin="$(readlink -f "$(command -v java)" 2>/dev/null)"; then
+    export JAVA_HOME="${java_bin%/bin/java}"
+  fi
+fi
 
 # Wayland workaround: the emulator's bundled Qt lacks a Wayland plugin.
 if [ -n "$WAYLAND_DISPLAY" ]; then

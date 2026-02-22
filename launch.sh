@@ -44,6 +44,13 @@ step_end
 # ── Launch ───────────────────────────────────────────────────────────────
 log_info "Starting emulator '$AVD_NAME'..."
 log_info "Log file: $_LOG_FILE"
+log_info "Stop with: Ctrl-C or 'adb emu kill' from another terminal"
 log_close
+
+# Disable strict error handling for the emulator process.
+# Ctrl-C (SIGINT) exits the pipeline with 130; treat that as normal.
+set +eo pipefail
+trap - ERR EXIT
+trap 'exit 0' INT TERM
 emulator -avd "$AVD_NAME" -accel on -gpu host -no-snapshot "$@" 2>&1 \
   | tee -a "$_LOG_FILE"
