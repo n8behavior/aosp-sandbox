@@ -43,5 +43,7 @@ step_end
 
 # ── Launch ───────────────────────────────────────────────────────────────
 log_info "Starting emulator '$AVD_NAME'..."
+log_info "Log file: $_LOG_FILE"
 log_close
-exec emulator -avd "$AVD_NAME" -accel on -gpu auto -no-snapshot "$@"
+emulator -avd "$AVD_NAME" -accel on -gpu auto -no-snapshot "$@" 2>&1 \
+  | tee -a "$_LOG_FILE"
