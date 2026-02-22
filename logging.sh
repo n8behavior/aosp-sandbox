@@ -144,7 +144,8 @@ log_init() {
   _LOG_FILE="$log_dir/${_LOG_SCRIPT_NAME}-$(date '+%Y%m%d-%H%M%S').log"
 
   # Open FD 3 for log file writing.
-  exec 3>"$_LOG_FILE"
+  # SDK tools use \r for progress bar animation; convert to \n for the log file.
+  exec 3> >(tr '\r' '\n' >> "$_LOG_FILE")
 
   # Install traps.
   trap '_on_error' ERR
