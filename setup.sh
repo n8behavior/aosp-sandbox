@@ -5,94 +5,125 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/env.sh"
+source "$SCRIPT_DIR/logging.sh"
+log_init "setup"
 
-# --- Preflight checks ---
-missing=()
-for cmd in curl unzip java; do
-  command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
-done
-if [ ${#missing[@]} -gt 0 ]; then
-  echo "ERROR: Missing required commands: ${missing[*]}" >&2
-  echo "       Install them with: sudo apt install ${missing[*]/java/openjdk-21-jdk}" >&2
-  exit 1
-fi
-
-if [ ! -e /dev/kvm ]; then
-  echo "ERROR: /dev/kvm not found. KVM is required for x86_64 emulation." >&2
-  echo "" >&2
-  echo "  1. Ensure your CPU supports virtualization (VT-x / AMD-V)" >&2
-  echo "  2. Enable it in BIOS/UEFI if disabled" >&2
-  echo "  3. Load the kernel module:" >&2
-  echo "       sudo modprobe kvm_intel   # Intel" >&2
-  echo "       sudo modprobe kvm_amd     # AMD" >&2
-  exit 1
-fi
-
-if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
-  echo "ERROR: No read/write access to /dev/kvm." >&2
-  echo "" >&2
-  echo "  Fix with:" >&2
-  echo "    sudo usermod -aG kvm $USER" >&2
-  echo "  Then log out and back in for the group change to take effect." >&2
-  exit 1
-fi
-
-echo "==> Preflight checks passed (curl, unzip, java, KVM)."
-
-CMDLINE_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+CMDLINE_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-14742923_latest.zip"
 CMDLINE_TOOLS_DIR="$ANDROID_HOME/cmdline-tools/latest"
 TMP_DIR="$SCRIPT_DIR/tmp"
 AVD_NAME="aosp-test"
 DEVICE_PROFILE="pixel_8_pro"
-
-# --- Step 1: Download and extract command-line tools ---
-if [ ! -x "$CMDLINE_TOOLS_DIR/bin/sdkmanager" ]; then
-  echo "==> Downloading Android SDK command-line tools..."
-  mkdir -p "$TMP_DIR"
-  curl -fSL -o "$TMP_DIR/cmdline-tools.zip" "$CMDLINE_TOOLS_URL"
-
-  echo "==> Extracting command-line tools..."
-  mkdir -p "$ANDROID_HOME/cmdline-tools"
-  # The zip extracts to a directory called "cmdline-tools"; rename to "latest"
-  unzip -q -o "$TMP_DIR/cmdline-tools.zip" -d "$TMP_DIR"
-  rm -rf "$CMDLINE_TOOLS_DIR"
-  mv "$TMP_DIR/cmdline-tools" "$CMDLINE_TOOLS_DIR"
-else
-  echo "==> Command-line tools already installed, skipping download."
-fi
-
-# --- Step 2: Accept licenses ---
-echo "==> Accepting SDK licenses..."
-yes 2>/dev/null | sdkmanager --licenses >/dev/null 2>&1 || true
-
-# --- Step 3: Install SDK packages ---
 API_LEVEL="34"
 SYS_IMAGE="system-images;android-${API_LEVEL};default;x86_64"
 
-echo "==> Installing SDK packages (system image: $SYS_IMAGE)..."
-sdkmanager --install \
+# ── Step 1: Preflight checks ────────────────────────────────────────────
+step_start "Preflight checks"
+
+missing=()
+for cmd in curl unzip java; do
+  if command -v "$cmd" >/dev/null 2>&1; then
+    log_trace "Found $(command -v "$cmd")"
+  else
+    missing+=("$cmd")
+  fi
+done
+if [ ${#missing[@]} -gt 0 ]; then
+  log_error "Missing required commands: ${missing[*]}"
+  log_error "Install them with: sudo apt install ${missing[*]/java/openjdk-21-jdk}"
+  exit 1
+fi
+
+log_trace "Java version: $(java -version 2>&1 | head -1)"
+
+if [ ! -e /dev/kvm ]; then
+  log_error "/dev/kvm not found. KVM is required for x86_64 emulation."
+  log_error ""
+  log_error "  1. Ensure your CPU supports virtualization (VT-x / AMD-V)"
+  log_error "  2. Enable it in BIOS/UEFI if disabled"
+  log_error "  3. Load the kernel module:"
+  log_error "       sudo modprobe kvm_intel   # Intel"
+  log_error "       sudo modprobe kvm_amd     # AMD"
+  exit 1
+fi
+
+if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+  log_error "No read/write access to /dev/kvm."
+  log_error ""
+  log_error "  Fix with:"
+  log_error "    sudo usermod -aG kvm $USER"
+  log_error "  Then log out and back in for the group change to take effect."
+  exit 1
+fi
+
+log_trace "KVM: /dev/kvm readable and writable"
+log_info "Preflight passed (curl, unzip, java, KVM)."
+step_end
+
+# ── Step 2: Download SDK command-line tools ──────────────────────────────
+step_start "Download SDK command-line tools"
+
+if [ ! -x "$CMDLINE_TOOLS_DIR/bin/sdkmanager" ]; then
+  log_info "Downloading from $CMDLINE_TOOLS_URL"
+  mkdir -p "$TMP_DIR"
+  run_cmd curl -fSL -o "$TMP_DIR/cmdline-tools.zip" "$CMDLINE_TOOLS_URL"
+
+  log_info "Extracting command-line tools..."
+  mkdir -p "$ANDROID_HOME/cmdline-tools"
+  run_cmd unzip -q -o "$TMP_DIR/cmdline-tools.zip" -d "$TMP_DIR"
+  rm -rf "$CMDLINE_TOOLS_DIR"
+  mv "$TMP_DIR/cmdline-tools" "$CMDLINE_TOOLS_DIR"
+else
+  log_info "Already installed, skipping download."
+  log_trace "sdkmanager at $CMDLINE_TOOLS_DIR/bin/sdkmanager"
+fi
+
+step_end
+
+# ── Step 3: Accept SDK licenses ──────────────────────────────────────────
+step_start "Accept SDK licenses"
+
+log_trace "Running: yes | sdkmanager --licenses"
+yes 2>/dev/null | sdkmanager --licenses >&3 2>&3 || true
+log_info "Licenses accepted."
+
+step_end
+
+# ── Step 4: Install SDK packages ─────────────────────────────────────────
+step_start "Install SDK packages"
+
+log_info "Installing system image: $SYS_IMAGE"
+run_cmd sdkmanager --install \
   "platform-tools" \
   "emulator" \
   "platforms;android-${API_LEVEL}" \
   "$SYS_IMAGE"
 
-# --- Step 4: Create AVD ---
+log_info "SDK packages installed."
+step_end
+
+# ── Step 5: Create AVD ───────────────────────────────────────────────────
+step_start "Create AVD"
+
 if avdmanager list avd 2>/dev/null | grep -q "Name: $AVD_NAME"; then
-  echo "==> AVD '$AVD_NAME' already exists, skipping creation."
+  log_info "AVD '$AVD_NAME' already exists, skipping creation."
 else
-  echo "==> Creating AVD '$AVD_NAME' (device: $DEVICE_PROFILE)..."
+  log_info "Creating AVD '$AVD_NAME' (device: $DEVICE_PROFILE)..."
+  mkdir -p "$ANDROID_AVD_HOME"
   echo "no" | avdmanager create avd \
     --name "$AVD_NAME" \
     --package "$SYS_IMAGE" \
     --device "$DEVICE_PROFILE" \
-    --force
+    --path "$ANDROID_AVD_HOME/${AVD_NAME}.avd" \
+    --force >&3 2>&3
 fi
 
-# --- Step 5: Customize AVD config ---
+step_end
+
+# ── Step 6: Customize AVD config ─────────────────────────────────────────
+step_start "Customize AVD config"
+
 AVD_CONFIG="$ANDROID_AVD_HOME/${AVD_NAME}.avd/config.ini"
 if [ -f "$AVD_CONFIG" ]; then
-  echo "==> Customizing AVD config..."
-
   set_config() {
     local key="$1" value="$2"
     if grep -q "^${key}\s*=" "$AVD_CONFIG" 2>/dev/null; then
@@ -108,15 +139,26 @@ if [ -f "$AVD_CONFIG" ]; then
   set_config "hw.keyboard" "yes"
   set_config "hw.camera.back" "none"
   set_config "hw.camera.front" "none"
+
+  log_info "AVD config updated."
+  log_trace "Config file: $AVD_CONFIG"
+  log_trace "$(cat "$AVD_CONFIG")"
+else
+  log_warn "AVD config file not found at $AVD_CONFIG, skipping customization."
 fi
 
-# --- Cleanup ---
+step_end
+
+# ── Step 7: Cleanup ──────────────────────────────────────────────────────
+step_start "Cleanup"
+
 if [ -d "$TMP_DIR" ]; then
-  echo "==> Cleaning up temp files..."
+  log_info "Removing temp files..."
   rm -rf "$TMP_DIR"
+else
+  log_info "No temp files to clean."
 fi
 
-echo ""
-echo "Setup complete. To start the emulator:"
-echo "  source env.sh"
-echo "  ./launch.sh"
+step_end
+
+printf '\nTo start the emulator:\n  source env.sh\n  ./launch.sh\n'

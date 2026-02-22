@@ -5,32 +5,43 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/env.sh"
+source "$SCRIPT_DIR/logging.sh"
+log_init "launch"
 
 AVD_NAME="aosp-test"
 
-# --- Validate ---
+# ── Step 1: Validate environment ─────────────────────────────────────────
+step_start "Validate environment"
+
 if ! avdmanager list avd 2>/dev/null | grep -q "Name: $AVD_NAME"; then
-  echo "ERROR: AVD '$AVD_NAME' not found. Run ./setup.sh first." >&2
+  log_error "AVD '$AVD_NAME' not found. Run ./setup.sh first."
   exit 1
 fi
+log_trace "AVD '$AVD_NAME' found."
 
 if [ ! -x "$ANDROID_HOME/emulator/emulator" ]; then
-  echo "ERROR: Emulator binary not found at $ANDROID_HOME/emulator/emulator" >&2
-  echo "       Run ./setup.sh first." >&2
+  log_error "Emulator binary not found at $ANDROID_HOME/emulator/emulator"
+  log_error "Run ./setup.sh first."
   exit 1
 fi
+log_trace "Emulator binary: $ANDROID_HOME/emulator/emulator"
 
 if [ ! -e /dev/kvm ]; then
-  echo "ERROR: /dev/kvm not found. KVM is required for x86_64 emulation." >&2
+  log_error "/dev/kvm not found. KVM is required for x86_64 emulation."
   exit 1
 fi
 
 if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
-  echo "ERROR: No read/write access to /dev/kvm." >&2
-  echo "       Try: sudo usermod -aG kvm \$USER  (then log out and back in)" >&2
+  log_error "No read/write access to /dev/kvm."
+  log_error "Try: sudo usermod -aG kvm \$USER  (then log out and back in)"
   exit 1
 fi
+log_trace "KVM: /dev/kvm readable and writable"
 
-# --- Launch ---
-echo "Starting emulator '$AVD_NAME'..."
+log_info "All checks passed."
+step_end
+
+# ── Launch ───────────────────────────────────────────────────────────────
+log_info "Starting emulator '$AVD_NAME'..."
+log_close
 exec emulator -avd "$AVD_NAME" -accel on -gpu auto -no-snapshot "$@"
